@@ -8,6 +8,13 @@ Live condensation-risk dashboard for outdoor venues. It reads the Wokwi ESP32 si
 npm install
 npm run dev        # http://localhost:3000
 ```
+## Simulator
+
+Wokwi ESP32 project (4× DHT22 + 4× DS18B20, publishes over MQTT):
+https://wokwi.com/projects/483932940902861825
+
+Press ▶ in Wokwi, then open the dashboard in **Wokwi live** mode.
+Broker: broker.emqx.io · Topic: dewguard/esp32-01/readings
 
 ## How data flows
 
