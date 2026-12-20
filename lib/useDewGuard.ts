@@ -14,7 +14,7 @@ import {
 } from "./dewguard";
 import { ScenarioId, SimState, initialSim, stepSim } from "./simulator";
 
-export const MQTT_URL = process.env.NEXT_PUBLIC_MQTT_URL ?? "wss://broker.hivemq.com:8884/mqtt";
+export const MQTT_URL = process.env.NEXT_PUBLIC_MQTT_URL ?? "wss://broker.emqx.io:8084/mqtt";
 export const MQTT_TOPIC = process.env.NEXT_PUBLIC_MQTT_TOPIC ?? "dewguard/esp32-01/readings";
 const HISTORY_LIMIT = 150; // ~5 min at 2 s per reading
 const ALERT_LIMIT = 50;
