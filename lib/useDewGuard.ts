@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MqttClient } from "mqtt";
 import {
+  DewPrediction,
   RawReading,
   Risk,
   RISK_ORDER,
   ZONES,
   ZoneId,
   ZoneState,
+  estimateDewEta,
   processReading,
   round,
 } from "./dewguard";
@@ -17,8 +19,9 @@ import { ScenarioId, SimState, initialSim, stepSim } from "./simulator";
 export const MQTT_URL = process.env.NEXT_PUBLIC_MQTT_URL ?? "wss://broker.emqx.io:8084/mqtt";
 export const MQTT_TOPIC = process.env.NEXT_PUBLIC_MQTT_TOPIC ?? "dewguard/esp32-01/readings";
 const HISTORY_LIMIT = 150; // ~5 min at 2 s per reading
+const ETA_WINDOW = 10; // last ~10 readings per zone for dew ETA estimate
 const ALERT_LIMIT = 50;
-const STALE_MS = 8000;
+const STALE_MS = 15000; // Wokwi publishes roughly every 5 s
 
 export type Mode = "live" | "demo";
 export type ConnStatus = "idle" | "connecting" | "connected" | "reconnecting" | "error";
@@ -34,6 +37,8 @@ export interface Alert {
   recommendation: string;
   timestamp: number;
   kind: "escalation" | "recovery";
+  acknowledged: boolean;
+  acknowledgedAt?: number;
 }
 
 export interface HistoryPoint {
@@ -66,15 +71,18 @@ export function useDewGuard() {
   const [running, setRunning] = useState(true);
   const [scenario, setScenario] = useState<ScenarioId>("A");
   const [zones, setZones] = useState<Partial<Record<ZoneId, ZoneState>>>({});
+  const [predictions, setPredictions] = useState<Partial<Record<ZoneId, DewPrediction>>>({});
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [conn, setConn] = useState<ConnStatus>("idle");
+  const [connError, setConnError] = useState<string | null>(null);
   const [lastMessageAt, setLastMessageAt] = useState<number | null>(null);
   const [messageCount, setMessageCount] = useState(0);
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [now, setNow] = useState(0);
 
   const prevRisk = useRef<Partial<Record<ZoneId, Risk>>>({});
+  const marginBuf = useRef<Partial<Record<ZoneId, { t: number; margin: number }[]>>>({});
   const runningRef = useRef(running);
   const simRef = useRef<SimState>(initialSim("A"));
   const clientRef = useRef<MqttClient | null>(null);
@@ -105,6 +113,15 @@ export function useDewGuard() {
       return next;
     });
 
+    // rolling ~10-sample dew-margin regression per zone
+    const nextPreds: Partial<Record<ZoneId, DewPrediction>> = {};
+    for (const z of processed) {
+      const samples = [...(marginBuf.current[z.zone] ?? []), { t: ts, margin: z.margin }].slice(-ETA_WINDOW);
+      marginBuf.current[z.zone] = samples;
+      nextPreds[z.zone] = estimateDewEta(samples);
+    }
+    setPredictions((prev) => ({ ...prev, ...nextPreds }));
+
     // alerts on risk change
     const newAlerts: Alert[] = [];
     for (const z of processed) {
@@ -125,6 +142,7 @@ export function useDewGuard() {
           recommendation: z.recommendation,
           timestamp: ts,
           kind: escalated ? "escalation" : "recovery",
+          acknowledged: false,
         });
       }
       prevRisk.current[z.zone] = z.risk;
@@ -178,14 +196,25 @@ export function useDewGuard() {
         clean: true,
         reconnectPeriod: 3000,
         connectTimeout: 10000,
+        timerVariant: "native",
       });
       clientRef.current = client;
       client.on("connect", () => {
         setConn("connected");
-        client.subscribe(MQTT_TOPIC, { qos: 0 });
+        setConnError(null);
+        client.subscribe(MQTT_TOPIC, { qos: 0 }, (err) => {
+          if (err) {
+            console.error("[DewGuard MQTT] Subscribe failed:", err.message);
+            setConnError(`Subscribe failed: ${err.message}`);
+          }
+        });
       });
       client.on("reconnect", () => setConn("reconnecting"));
-      client.on("error", () => setConn("error"));
+      client.on("error", (err) => {
+        console.error("[DewGuard MQTT] Connection error:", err.message);
+        setConn("error");
+        setConnError(err.message);
+      });
       client.on("offline", () => setConn("reconnecting"));
       client.on("message", (_topic, payload) => {
         if (!runningRef.current) return;
@@ -211,16 +240,19 @@ export function useDewGuard() {
       clientRef.current?.end(true);
       clientRef.current = null;
       setConn("idle");
+      setConnError(null);
     };
   }, [mode, ingest]);
 
   const reset = useCallback(() => {
     setZones({});
+    setPredictions({});
     setHistory([]);
     setAlerts([]);
     setMessageCount(0);
     setLastMessageAt(null);
     prevRisk.current = {};
+    marginBuf.current = {};
     if (mode === "demo") {
       simRef.current = initialSim("A");
       setScenario("A");
@@ -230,12 +262,28 @@ export function useDewGuard() {
   const switchMode = useCallback((m: Mode) => {
     setMode(m);
     setZones({});
+    setPredictions({});
     setHistory([]);
     setAlerts([]);
     setMessageCount(0);
     setLastMessageAt(null);
     prevRisk.current = {};
+    marginBuf.current = {};
     setRunning(true);
+  }, []);
+
+  const acknowledgeAlert = useCallback((id: string) => {
+    const ts = Date.now();
+    setAlerts((prev) =>
+      prev.map((a) => (a.id === id && !a.acknowledged ? { ...a, acknowledged: true, acknowledgedAt: ts } : a)),
+    );
+  }, []);
+
+  const acknowledgeAllAlerts = useCallback(() => {
+    const ts = Date.now();
+    setAlerts((prev) =>
+      prev.map((a) => (!a.acknowledged ? { ...a, acknowledged: true, acknowledgedAt: ts } : a)),
+    );
   }, []);
 
   const stale = lastMessageAt === null || now - lastMessageAt > STALE_MS;
@@ -249,9 +297,13 @@ export function useDewGuard() {
     setScenario,
     reset,
     zones,
+    predictions,
     history,
     alerts,
+    acknowledgeAlert,
+    acknowledgeAllAlerts,
     conn,
+    connError,
     stale,
     lastMessageAt,
     messageCount,

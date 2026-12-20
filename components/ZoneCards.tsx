@@ -6,59 +6,91 @@ import { RiskBadge, Section, fmt } from "./ui";
 
 export function ZoneCards({ dg }: { dg: DewGuard }) {
   return (
-    <Section id="zones" title="Zone monitoring" subtitle="One sensor node per zone · dew margin = surface temp − dew point">
+    <Section id="zones" title="Zones" subtitle="Dew margin equals surface temperature minus dew point">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {ZONES.map((z) => {
           const s = dg.zones[z.id];
+          const pred = dg.predictions[z.id];
           const style = s ? RISK_STYLE[s.risk] : null;
-          // margin gauge: -2..8 °C mapped to 0..100%
+          // margin scale: -2..8 °C mapped to 0..100%
           const pct = s ? Math.min(100, Math.max(0, ((s.margin + 2) / 10) * 100)) : 0;
+          const predTone =
+            pred?.status === "wet"
+              ? "text-wine-dark font-medium"
+              : pred?.status === "falling" && pred.minutes !== null && pred.minutes <= 180
+                ? "text-rust-dark font-medium"
+                : "text-ink-subtle";
           return (
-            <div
+            <article
               key={z.id}
-              className={`rounded-xl border p-4 transition-colors ${style ? `${style.border} ${style.bg}` : "border-slate-800 bg-slate-900/70"} ${
-                s?.risk === "CRITICAL" ? "shadow-[0_0_24px_-6px_rgba(239,68,68,0.6)]" : ""
+              className={`relative flex flex-col overflow-hidden rounded-md border bg-card ${
+                s?.risk === "CRITICAL" ? "border-wine/60 animate-critical-flash" : "border-line"
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-slate-100">{z.name}</div>
-                  <div className="text-xs text-slate-500">{z.node}</div>
-                </div>
-                {s ? <RiskBadge risk={s.risk} /> : <span className="text-xs text-slate-500">no data</span>}
-              </div>
+              <span className={`h-[3px] w-full ${style?.accent ?? "bg-line"}`} aria-hidden />
 
-              <div className="mt-4">
-                <div className="text-xs text-slate-400">Dew margin</div>
-                <div className={`text-3xl font-bold tabular-nums ${style?.text ?? "text-slate-500"}`}>{fmt(s?.margin, 2, "°C")}</div>
-                <div className="relative mt-2 h-2 rounded-full bg-slate-800">
-                  {/* threshold ticks at 0, 2, 4 °C */}
-                  {[0, 2, 4].map((t) => (
-                    <span key={t} className="absolute top-[-2px] h-3 w-px bg-slate-500" style={{ left: `${((t + 2) / 10) * 100}%` }} />
-                  ))}
-                  <div className={`h-2 rounded-full ${style?.dot ?? ""}`} style={{ width: `${pct}%` }} />
+              <div className="flex flex-1 flex-col p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink">{z.name}</h3>
+                    <div className="font-mono text-[11px] text-ink-subtle">{z.node}</div>
+                  </div>
+                  {s ? <RiskBadge risk={s.risk} /> : <span className="font-mono text-[11px] text-ink-subtle">offline</span>}
                 </div>
-                <div className="mt-1 flex justify-between text-[10px] text-slate-500">
-                  <span>wet</span>
-                  <span>0</span>
-                  <span>2</span>
-                  <span>4</span>
-                  <span>safe</span>
+
+                <div className="mt-5">
+                  <div className="text-[11px] uppercase tracking-wider text-ink-subtle">Dew margin</div>
+                  <div className={`mt-0.5 font-mono text-[28px] font-semibold leading-tight tabular-nums ${style?.text ?? "text-ink-subtle"}`}>
+                    {fmt(s?.margin, 2, "°C")}
+                  </div>
+
+                  {/* Dew-expected prediction line */}
+                  <div className={`mt-1 flex items-center justify-between gap-2 text-[11px] ${predTone}`}>
+                    <span>{pred ? pred.label : "Waiting for trend"}</span>
+                    {pred?.ratePerMin !== null && pred?.ratePerMin !== undefined && (
+                      <span className="shrink-0 font-mono text-[10px] text-ink-subtle">
+                        {pred.ratePerMin > 0 ? "+" : ""}
+                        {pred.ratePerMin.toFixed(2)}°/m
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Linear gauge with fixed 0, 2, 4 °C threshold ticks */}
+                  <div className="relative mt-2.5 h-1.5 w-full bg-mist-deep">
+                    <div
+                      className={`h-full transition-all duration-300 ${style?.accent ?? ""}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                    {[0, 2, 4].map((t) => (
+                      <span
+                        key={t}
+                        className="absolute -top-0.5 h-2.5 w-px bg-ink-subtle/70"
+                        style={{ left: `${((t + 2) / 10) * 100}%` }}
+                        aria-hidden
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-1 flex justify-between font-mono text-[10px] text-ink-subtle">
+                    <span>-2</span>
+                    <span>0</span>
+                    <span>2</span>
+                    <span>4</span>
+                    <span>8°C</span>
+                  </div>
                 </div>
-              </div>
 
-              <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
-                <Item k="Air temp" v={fmt(s?.air, 1, "°C")} />
-                <Item k="Humidity" v={fmt(s?.rh, 0, "%")} />
-                <Item k="Surface temp" v={fmt(s?.surface, 1, "°C")} />
-                <Item k="Dew point" v={fmt(s?.dewPoint, 1, "°C")} />
-              </dl>
+                <dl className="mt-4 grid grid-cols-2 divide-x divide-y divide-line border-t border-line text-xs">
+                  <Reading label="Air" value={fmt(s?.air, 1, "°C")} />
+                  <Reading label="Humidity" value={fmt(s?.rh, 0, "%")} />
+                  <Reading label="Surface" value={fmt(s?.surface, 1, "°C")} />
+                  <Reading label="Dew point" value={fmt(s?.dewPoint, 1, "°C")} />
+                </dl>
 
-              <div className="mt-4 rounded-lg bg-slate-950/60 p-2.5 text-sm text-slate-300">
-                <span className="font-medium text-slate-100">Action: </span>
-                {s?.recommendation ?? "—"}
+                <p className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-ink-muted">
+                  {s?.recommendation ?? "Waiting for data from this node."}
+                </p>
               </div>
-            </div>
+            </article>
           );
         })}
       </div>
@@ -66,11 +98,11 @@ export function ZoneCards({ dg }: { dg: DewGuard }) {
   );
 }
 
-function Item({ k, v }: { k: string; v: string }) {
+function Reading({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <dt className="text-xs text-slate-500">{k}</dt>
-      <dd className="font-mono tabular-nums text-slate-200">{v}</dd>
+    <div className="py-2 pr-2 odd:pr-2 even:pl-3">
+      <dt className="text-[10px] uppercase tracking-wider text-ink-subtle">{label}</dt>
+      <dd className="mt-0.5 font-mono text-[13px] font-medium tabular-nums text-ink">{value}</dd>
     </div>
   );
 }

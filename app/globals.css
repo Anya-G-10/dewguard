@@ -1,9 +1,60 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-mist: #eef1ef;
+  --color-mist-deep: #e4e9e6;
+  --color-card: #ffffff;
+  --color-steel: #5b7f95;
+  --color-steel-dark: #426174;
+  --color-ink: #1f2a2e;
+  --color-ink-muted: #4c5c62;
+  --color-ink-subtle: #66777d;
+  --color-line: #d4dcd8;
+  --color-line-strong: #b6c2bc;
+  --color-moss: #4e8d6e;
+  --color-moss-dark: #33664d;
+  --color-brass: #d4a53c;
+  --color-brass-dark: #856216;
+  --color-rust: #c8693a;
+  --color-rust-dark: #944721;
+  --color-wine: #a8323e;
+  --color-wine-dark: #86242f;
+  --font-sans: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 html {
   scroll-behavior: smooth;
-  color-scheme: dark;
+  color-scheme: light;
 }
+
 body {
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--color-mist);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+@keyframes critical-flash {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.animate-critical-flash {
+  animation: critical-flash 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-critical-flash {
+    animation: none;
+  }
 }

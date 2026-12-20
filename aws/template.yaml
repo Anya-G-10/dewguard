@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  DewGuard backend infrastructure: Amazon DynamoDB tables for readings & alerts,
+  Amazon SNS topic for HIGH/CRITICAL condensation alerts, and least-privilege
+  AWS IAM role/instance profile for the EC2 MQTT bridge.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email address to subscribe to HIGH/CRITICAL condensation alerts via Amazon SNS.
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  ReadingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dewguard_readings
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: zone_id
+          AttributeType: S
+        - AttributeName: ts
+          AttributeType: N
+      KeySchema:
+        - AttributeName: zone_id
+          KeyType: HASH
+        - AttributeName: ts
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  AlertsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dewguard_alerts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: zone_id
+          AttributeType: S
+        - AttributeName: ts
+          AttributeType: N
+      KeySchema:
+        - AttributeName: zone_id
+          KeyType: HASH
+        - AttributeName: ts
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  CriticalAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: dewguard-critical-alerts
+      DisplayName: DewGuard Alerts
+
+  CriticalAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref CriticalAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  BridgeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: dewguard-mqtt-bridge-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: DewGuardBridgeAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt ReadingsTable.Arn
+                  - !GetAtt AlertsTable.Arn
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref CriticalAlertsTopic
+
+  BridgeInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: dewguard-mqtt-bridge-profile
+      Roles:
+        - !Ref BridgeRole
+
+Outputs:
+  ReadingsTableName:
+    Description: Amazon DynamoDB table for zone sensor readings
+    Value: !Ref ReadingsTable
+  AlertsTableName:
+    Description: Amazon DynamoDB table for risk transition alerts
+    Value: !Ref AlertsTable
+  SnsTopicArn:
+    Description: Amazon SNS topic ARN for HIGH/CRITICAL alerts
+    Value: !Ref CriticalAlertsTopic
+  BridgeInstanceProfileName:
+    Description: IAM instance profile to attach to the EC2 bridge instance
+    Value: !Ref BridgeInstanceProfile

@@ -92,6 +92,69 @@ export function processReading(r: RawReading, timestamp = Date.now()): ZoneState
   };
 }
 
+export interface DewPrediction {
+  status: "wet" | "falling" | "stable" | "rising" | "insufficient";
+  minutes: number | null; // estimated minutes until margin reaches 0 °C
+  ratePerMin: number | null; // °C per minute (negative = falling)
+  label: string;
+}
+
+/**
+ * Estimate minutes until condensation (dew margin <= 0 °C) using ordinary
+ * least-squares linear regression over recent (timestamp_ms, margin) samples.
+ */
+export function estimateDewEta(samples: { t: number; margin: number }[]): DewPrediction {
+  if (samples.length === 0) {
+    return { status: "insufficient", minutes: null, ratePerMin: null, label: "Waiting for trend" };
+  }
+  const latest = samples[samples.length - 1];
+  if (latest.margin <= 0) {
+    return { status: "wet", minutes: 0, ratePerMin: null, label: "At or below dew point now" };
+  }
+  const spanMin = (latest.t - samples[0].t) / 60000;
+  if (samples.length < 3 || spanMin < 0.05) {
+    return { status: "insufficient", minutes: null, ratePerMin: null, label: "Collecting trend…" };
+  }
+
+  const t0 = samples[0].t;
+  const xs = samples.map((s) => (s.t - t0) / 60000);
+  const ys = samples.map((s) => s.margin);
+  const n = xs.length;
+  const meanX = xs.reduce((a, b) => a + b, 0) / n;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i] - meanX;
+    num += dx * (ys[i] - meanY);
+    den += dx * dx;
+  }
+  const slope = den > 0 ? num / den : 0; // °C / min
+
+  if (slope < -0.05) {
+    const minutes = latest.margin / Math.abs(slope);
+    if (minutes <= 180) {
+      const display = minutes < 1 ? "< 1 min" : `~${Math.round(minutes)} min`;
+      return {
+        status: "falling",
+        minutes: round(minutes, 1),
+        ratePerMin: round(slope, 2),
+        label: `Dew expected in ${display} (est.)`,
+      };
+    }
+    return {
+      status: "falling",
+      minutes: round(minutes, 1),
+      ratePerMin: round(slope, 2),
+      label: "Dropping slowly (> 3 h, est.)",
+    };
+  }
+  if (slope > 0.05) {
+    return { status: "rising", minutes: null, ratePerMin: round(slope, 2), label: "Margin rising" };
+  }
+  return { status: "stable", minutes: null, ratePerMin: round(slope, 2), label: "Stable margin" };
+}
+
 export function round(n: number, d = 2): number {
   const f = 10 ** d;
   return Math.round(n * f) / f;
@@ -106,17 +169,49 @@ export function worstRisk(risks: Risk[]): Risk {
 
 export const RISK_STYLE: Record<
   Risk,
-  { label: string; text: string; bg: string; border: string; dot: string; hex: string }
+  { label: string; text: string; bg: string; border: string; accent: string; dot: string; hex: string }
 > = {
-  LOW: { label: "Low", text: "text-emerald-300", bg: "bg-emerald-500/10", border: "border-emerald-500/40", dot: "bg-emerald-400", hex: "#34d399" },
-  MODERATE: { label: "Moderate", text: "text-yellow-300", bg: "bg-yellow-500/10", border: "border-yellow-500/40", dot: "bg-yellow-400", hex: "#facc15" },
-  HIGH: { label: "High", text: "text-orange-300", bg: "bg-orange-500/10", border: "border-orange-500/50", dot: "bg-orange-400", hex: "#fb923c" },
-  CRITICAL: { label: "Critical", text: "text-red-300", bg: "bg-red-500/15", border: "border-red-500/60", dot: "bg-red-500", hex: "#f87171" },
+  LOW: {
+    label: "Low",
+    text: "text-moss-dark",
+    bg: "bg-moss/8",
+    border: "border-moss/35",
+    accent: "bg-moss",
+    dot: "bg-moss",
+    hex: "#4E8D6E",
+  },
+  MODERATE: {
+    label: "Moderate",
+    text: "text-brass-dark",
+    bg: "bg-brass/10",
+    border: "border-brass/45",
+    accent: "bg-brass",
+    dot: "bg-brass",
+    hex: "#D4A53C",
+  },
+  HIGH: {
+    label: "High",
+    text: "text-rust-dark",
+    bg: "bg-rust/9",
+    border: "border-rust/40",
+    accent: "bg-rust",
+    dot: "bg-rust",
+    hex: "#C8693A",
+  },
+  CRITICAL: {
+    label: "Critical",
+    text: "text-wine-dark",
+    bg: "bg-wine/9",
+    border: "border-wine/45",
+    accent: "bg-wine",
+    dot: "bg-wine",
+    hex: "#A8323E",
+  },
 };
 
 export const ZONE_COLOR: Record<ZoneId, string> = {
-  main_stage: "#60a5fa",
-  guest_seating: "#c084fc",
-  walkway: "#f472b6",
-  av_equipment: "#2dd4bf",
+  main_stage: "#5B7F95",
+  guest_seating: "#4E8D6E",
+  walkway: "#C8693A",
+  av_equipment: "#D4A53C",
 };

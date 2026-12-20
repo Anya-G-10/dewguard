@@ -6,54 +6,82 @@ import { timeAgo } from "./ui";
 
 const NAV = [
   ["overview", "Overview"],
+  ["floorplan", "Floor plan"],
   ["zones", "Zones"],
   ["analytics", "Analytics"],
   ["alerts", "Alerts"],
-  ["simulation", "Simulation"],
+  ["simulation", "Controls"],
 ] as const;
 
 export function Header({ dg }: { dg: DewGuard }) {
   const live = dg.mode === "live";
-  let status: { label: string; cls: string };
-  if (!dg.running) status = { label: "Paused", cls: "bg-slate-500" };
+  let status: { label: string; dot: string };
+  if (!dg.running) status = { label: live ? "Source: Wokwi node (paused)" : "Source: Demo (paused)", dot: "bg-ink-subtle" };
   else if (live && dg.conn !== "connected")
-    status = { label: dg.conn === "error" ? "Broker error" : "Connecting…", cls: "bg-yellow-400" };
-  else if (dg.stale) status = { label: live ? "Waiting for ESP32" : "Starting…", cls: "bg-yellow-400" };
-  else status = { label: live ? "Live · ESP32" : "Live · Demo sim", cls: "bg-emerald-400 animate-pulse" };
+    status = {
+      label: dg.conn === "error" ? "Source: Wokwi node (error)" : "Source: Wokwi node (connecting)",
+      dot: dg.conn === "error" ? "bg-wine" : "bg-brass",
+    };
+  else if (dg.stale)
+    status = { label: live ? "Source: Wokwi node (waiting)" : "Source: Demo (starting)", dot: "bg-brass" };
+  else status = { label: live ? "Source: Wokwi node (live)" : "Source: Demo simulator", dot: live ? "bg-moss" : "bg-steel" };
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-sky-500/20 text-sky-300">💧</div>
-          <div>
-            <div className="font-bold leading-tight text-slate-100">DewGuard</div>
-            <div className="text-[11px] leading-tight text-slate-400">Condensation-risk monitor</div>
+    <header className="sticky top-0 z-20 border-b border-line bg-card">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-5 py-3">
+        <a href="#overview" className="flex items-center gap-2.5">
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            className="shrink-0 text-steel-dark"
+            aria-hidden
+          >
+            <rect x="2" y="2" width="20" height="20" rx="4" stroke="currentColor" strokeWidth="1.75" />
+            <path d="M12 6.5c2.2 2.8 4 5.1 4 7.1a4 4 0 1 1-8 0c0-2 1.8-4.3 4-7.1Z" fill="#5B7F95" />
+          </svg>
+          <div className="leading-none">
+            <span className="text-[15px] font-semibold tracking-tight text-ink">DewGuard</span>
+            <span className="ml-2 hidden text-xs text-ink-subtle sm:inline">Condensation monitor</span>
           </div>
-        </div>
+        </a>
 
-        <nav className="hidden gap-1 md:flex">
+        <nav className="hidden gap-5 md:flex" aria-label="Primary">
           {NAV.map(([id, label]) => (
-            <a key={id} href={`#${id}`} className="rounded-md px-2.5 py-1 text-sm text-slate-300 hover:bg-slate-800 hover:text-white">
+            <a
+              key={id}
+              href={`#${id}`}
+              className="text-[13px] font-medium text-ink-muted transition-colors hover:text-ink"
+            >
               {label}
             </a>
           ))}
         </nav>
 
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 text-sm text-slate-300">
-            <span className={`h-2.5 w-2.5 rounded-full ${status.cls}`} />
-            {status.label}
+          <div className="inline-flex items-center gap-2 rounded-sm border border-line bg-mist/60 px-2.5 py-1 text-xs">
+            <span className={`h-2 w-2 rounded-full ${status.dot}`} />
+            <span className="font-medium text-ink">{status.label}</span>
             {dg.lastMessageAt && (
-              <span className="text-xs text-slate-500">· {timeAgo(dg.lastMessageAt, dg.now)}</span>
+              <span className="font-mono text-[11px] text-ink-subtle">{timeAgo(dg.lastMessageAt, dg.now)}</span>
             )}
           </div>
-          <div className="flex rounded-lg border border-slate-700 p-0.5 text-sm" role="tablist" aria-label="Data source">
+
+          <div
+            className="flex rounded-sm border border-line-strong bg-mist p-0.5 text-xs font-medium"
+            role="tablist"
+            aria-label="Data source"
+          >
             {(["live", "demo"] as const).map((m) => (
               <button
                 key={m}
+                role="tab"
+                aria-selected={dg.mode === m}
                 onClick={() => dg.switchMode(m)}
-                className={`rounded-md px-3 py-1 ${dg.mode === m ? "bg-sky-600 text-white" : "text-slate-300 hover:text-white"}`}
+                className={`rounded-[3px] px-2.5 py-1 transition-colors ${
+                  dg.mode === m ? "bg-card text-ink ring-1 ring-line" : "text-ink-muted hover:text-ink"
+                }`}
               >
                 {m === "live" ? "Wokwi live" : "Demo"}
               </button>
@@ -62,35 +90,62 @@ export function Header({ dg }: { dg: DewGuard }) {
         </div>
       </div>
 
-      {/* compact control strip, always visible for the demo */}
-      <div className="border-t border-slate-800/70">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-2 text-sm">
+      <div className="border-t border-line bg-mist/70">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-5 py-2 text-xs">
           <button
             onClick={() => dg.setRunning(!dg.running)}
-            className={`rounded-md px-3 py-1 font-medium ${dg.running ? "bg-slate-800 text-slate-100 hover:bg-slate-700" : "bg-emerald-600 text-white hover:bg-emerald-500"}`}
+            className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 font-medium transition-colors ${
+              dg.running
+                ? "border-line-strong bg-card text-ink hover:bg-mist-deep"
+                : "border-moss-dark bg-moss text-white hover:bg-moss-dark"
+            }`}
           >
-            {dg.running ? "❚❚ Pause" : "▶ Start"}
+            {dg.running ? (
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+                <rect x="2" y="1.5" width="3" height="9" rx="0.5" />
+                <rect x="7" y="1.5" width="3" height="9" rx="0.5" />
+              </svg>
+            ) : (
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+                <path d="M2.5 1.5l7.5 4.5-7.5 4.5V1.5z" />
+              </svg>
+            )}
+            {dg.running ? "Pause" : "Resume"}
           </button>
-          <button onClick={dg.reset} className="rounded-md bg-slate-800 px-3 py-1 text-slate-100 hover:bg-slate-700">
-            ↺ Reset
+
+          <button
+            onClick={dg.reset}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-line-strong bg-card px-2.5 py-1 font-medium text-ink-muted transition-colors hover:text-ink"
+          >
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
+              <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2 6" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M2 2.5V6h3.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Reset
           </button>
-          <span className="mx-1 h-5 w-px bg-slate-700" />
+
+          <span className="mx-1 h-4 w-px bg-line-strong" aria-hidden />
+
           {live ? (
-            <span className="text-xs text-slate-400">
-              Topic <code className="text-slate-300">{MQTT_TOPIC}</code> · change sensor sliders in Wokwi to drive the readings
+            <span className="text-ink-subtle">
+              Subscribed to <code className="font-mono text-ink">{MQTT_TOPIC}</code>
             </span>
           ) : (
-            (Object.keys(SCENARIOS) as ScenarioId[]).map((id) => (
-              <button
-                key={id}
-                onClick={() => dg.setScenario(id)}
-                className={`rounded-md border px-3 py-1 ${
-                  dg.scenario === id ? "border-sky-500 bg-sky-500/15 text-sky-200" : "border-slate-700 text-slate-300 hover:border-slate-500"
-                }`}
-              >
-                {id} · {SCENARIOS[id].name}
-              </button>
-            ))
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(Object.keys(SCENARIOS) as ScenarioId[]).map((id) => (
+                <button
+                  key={id}
+                  onClick={() => dg.setScenario(id)}
+                  className={`rounded-sm border px-2.5 py-1 transition-colors ${
+                    dg.scenario === id
+                      ? "border-steel bg-steel text-white font-medium"
+                      : "border-line-strong bg-card text-ink-muted hover:border-steel hover:text-ink"
+                  }`}
+                >
+                  {id}: {SCENARIOS[id].name}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       </div>
